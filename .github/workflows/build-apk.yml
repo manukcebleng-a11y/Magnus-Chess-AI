@@ -27,6 +27,50 @@ jobs:
           mkdir -p project
           unzip -o MagnusChessAI_Android12_Project.zip -d project
 
+      - name: Align Java and Kotlin targets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          files = list(Path("project").rglob("app/build.gradle.kts"))
+          if not files:
+              raise SystemExit("app/build.gradle.kts tidak ditemukan")
+
+          p = files[0]
+          s = p.read_text()
+          start = s.find("android {")
+          if start < 0:
+              raise SystemExit("Blok android tidak ditemukan")
+
+          brace = s.find("{", start)
+          depth = 0
+          close = -1
+          for i in range(brace, len(s)):
+              if s[i] == "{":
+                  depth += 1
+              elif s[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      close = i
+                      break
+
+          if close < 0:
+              raise SystemExit("Blok android tidak lengkap")
+
+          fix = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """
+          s = s[:close] + fix + s[close:]
+          p.write_text(s)
+          print("Target Java dan Kotlin disamakan ke 17")
+          PY
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -35,10 +79,7 @@ jobs:
       - name: Build APK
         run: |
           FILE=$(find project -name settings.gradle.kts -print -quit)
-          if [ -z "$FILE" ]; then
-            echo "settings.gradle.kts tidak ditemukan"
-            exit 1
-          fi
+          test -n "$FILE"
           cd "$(dirname "$FILE")"
           gradle assembleDebug
 
